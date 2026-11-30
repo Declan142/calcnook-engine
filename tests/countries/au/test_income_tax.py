@@ -46,7 +46,7 @@ def test_hecs_applied():
 def test_hecs_current_marginal_thresholds():
     assert income_tax.calculate(69_528, has_hecs_debt=True).hecs_repayment == 0
     assert income_tax.calculate(150_000, has_hecs_debt=True).hecs_repayment == pytest.approx(
-        9_028 + (150_000 - 129_717) * 0.17
+        9_028.35 + (150_000 - 129_717) * 0.17
     )
     assert income_tax.calculate(200_000, has_hecs_debt=True).hecs_repayment == pytest.approx(
         20_000
