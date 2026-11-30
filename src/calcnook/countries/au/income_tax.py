@@ -11,7 +11,7 @@ Reference (all read on legislation.gov.au, 1 Dec 2026):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 
 # ---------------------------------------------------------------------------
@@ -112,6 +112,8 @@ def calculate(
     income: float,
     has_hecs_debt: bool = False,
     year: int = 2027,
+    help_debt: Optional[float] = None,
+    cash_deduction: float = 0.0,
 ) -> AUIncomeTaxResult:
     """Compute Australian income tax, Medicare Levy, and optional HECS-HELP repayment.
 
@@ -136,6 +138,11 @@ def calculate(
             work-related expenses (ITAA 1997 s 25-130); subtract it first.
         has_hecs_debt: Whether HECS-HELP compulsory repayment applies.
         year: Only 2027 (FY 2026/27) is supported.
+        help_debt: HELP debt balance. The repayment is never more than the debt
+            (HESA 2003 s 154-20(1)(c)). None means unknown, so no cap.
+        cash_deduction: Part of the deductions already taken off ``income`` that
+            was never spent (the standard deduction). It lowers tax but not the
+            cash received, so it is added back to ``take_home``.
 
     Returns:
         AUIncomeTaxResult.
@@ -150,6 +157,10 @@ def calculate(
     """
     if income < 0:
         raise ValueError("income must be >= 0")
+    if help_debt is not None and help_debt < 0:
+        raise ValueError("help_debt must be >= 0")
+    if cash_deduction < 0:
+        raise ValueError("cash_deduction must be >= 0")
     if year != 2027:
         raise ValueError("Only year=2027 (FY 2026/27) is available in this version")
 
@@ -196,12 +207,14 @@ def calculate(
             )
         else:
             hecs = income * HECS_TOP_RATE
+        if help_debt is not None:
+            hecs = min(hecs, help_debt)
 
     lito = min(it, _low_income_tax_offset(income))
 
     total_tax = it - lito + ml + hecs
     effective_rate = total_tax / income if income > 0 else 0.0
-    take_home = income - total_tax
+    take_home = income + cash_deduction - total_tax
 
     return AUIncomeTaxResult(
         gross_income=income,

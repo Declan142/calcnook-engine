@@ -15,6 +15,7 @@ Reference (2026/27):
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import List
 
@@ -114,7 +115,8 @@ def calculate(
     """Compute UK income tax and National Insurance for 2026/27.
 
     Personal allowance taper (income > £100,000):
-        effective_allowance = max(0, PERSONAL_ALLOWANCE - (income - 100_000) / 2)
+        effective_allowance = max(0, PERSONAL_ALLOWANCE - (income - 100_000) / 2),
+        rounded up to a whole pound (HMRC PAYE13080)
 
     Income tax bands (applied to income above effective personal allowance):
         Basic rate  20%: up to £37,700
@@ -164,7 +166,8 @@ def calculate(
     taper_threshold = 100_000.0
     if income > taper_threshold:
         reduction = (income - taper_threshold) / 2.0
-        pa = max(0.0, PERSONAL_ALLOWANCE - reduction)
+        # HMRC PAYE13080: pence in an allowance are rounded to the pound above.
+        pa = float(math.ceil(max(0.0, PERSONAL_ALLOWANCE - reduction)))
     else:
         pa = PERSONAL_ALLOWANCE
 
