@@ -116,7 +116,7 @@ def calculate(
 
     Personal allowance taper (income > £100,000):
         effective_allowance = max(0, PERSONAL_ALLOWANCE - (income - 100_000) / 2),
-        rounded up to a whole pound (HMRC PAYE13080)
+        rounded up to a whole pound
 
     Income tax bands (applied to income above effective personal allowance):
         Basic rate  20%: up to £37,700
@@ -166,7 +166,7 @@ def calculate(
     taper_threshold = 100_000.0
     if income > taper_threshold:
         reduction = (income - taper_threshold) / 2.0
-        # HMRC PAYE13080: pence in an allowance are rounded to the pound above.
+        # GOV.UK states the taper as 1 pound off for every 2 pounds over, so whole pounds only.
         pa = float(math.ceil(max(0.0, PERSONAL_ALLOWANCE - reduction)))
     else:
         pa = PERSONAL_ALLOWANCE
