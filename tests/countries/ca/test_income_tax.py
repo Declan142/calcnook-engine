@@ -90,3 +90,10 @@ def test_negative_income():
 def test_invalid_year():
     with pytest.raises(ValueError, match="year"):
         income_tax.calculate(100_000, year=2025)
+
+
+def test_canada_employment_amount():
+    # 1,501 * 14% = 210.14
+    r = income_tax.calculate(90_000, employment_income=90_000)
+    assert r.canada_employment_credit == pytest.approx(210.14)
+    assert r.tax_owed == pytest.approx(income_tax.calculate(90_000).tax_owed - 210.14)

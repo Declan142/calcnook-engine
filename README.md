@@ -69,7 +69,7 @@ print(ae.gratuity_aed)
 - **US** — federal income tax 2026, traditional 401(k) + Roth IRA with phase-out
 - **UK** — income tax + National Insurance with personal-allowance taper above £100k
 - **CA** — federal income tax 2026 (provincial stub TODO)
-- **AU** — income tax + Medicare levy + HECS-HELP (full 19-band ATO sliding scale)
+- **AU** — income tax + Medicare levy + HECS-HELP (marginal repayment schedule)
 - **AE** (UAE) — End of Service Gratuity (Decree-Law 33/2021), VAT 5%
 - **SA** (Saudi Arabia) — EOSG (Article 84-87, with resignation tier scaling), VAT 15%, citizen Zakat estimator (ZATCA)
 - **India** — income tax new regime FY 2025-26 with 87A rebate, electricity bill slab calculator with BESCOM/MSEB/BSES presets

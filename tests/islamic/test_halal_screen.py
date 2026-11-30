@@ -1,4 +1,4 @@
-"""Tests for halal_screen (AAOIFI Sharia stock screener)."""
+"""Tests for halal_screen (ratio limits and sector rules)."""
 
 import pytest
 
@@ -12,9 +12,9 @@ def test_clean_tech_stock_passes():
     r = halal_screen.screen(
         sector="technology",
         market_cap=1_000_000,
-        debt_interest_bearing=100_000,       # 10% — under 33%
-        cash_and_interest_securities=50_000,  # 5%  — under 33%
-        receivables=200_000,                  # 20% — under 49%
+        debt_interest_bearing=100_000,       # 10% — under 30%
+        cash_and_interest_securities=50_000,  # 5%  — under 30%
+        receivables=200_000,                  # 20% — reported only
         total_revenue=500_000,
         haram_revenue=10_000,                 # 2% — under 5%
     )
@@ -68,7 +68,7 @@ def test_bank_sector_fails():
 
 
 def test_high_debt_company_fails():
-    # debt = 400k / market cap 1M = 40% > 33%
+    # debt = 400k / market cap 1M = 40% > 30%
     r = halal_screen.screen(
         sector="manufacturing",
         market_cap=1_000_000,
@@ -83,7 +83,7 @@ def test_high_debt_company_fails():
 
 
 def test_high_cash_securities_fails():
-    # cash = 400k / 1M = 40% > 33%
+    # cash = 400k / 1M = 40% > 30%
     r = halal_screen.screen(
         sector="manufacturing",
         market_cap=1_000_000,
@@ -97,9 +97,9 @@ def test_high_cash_securities_fails():
     assert any("cash_ratio" in c for c in r.failed_checks)
 
 
-def test_high_receivables_fails():
-    # receivables = 600k / 1M = 60% > 49%
-    r = halal_screen.screen(
+def test_high_receivables_fails_only_with_a_limit():
+    # receivables = 600k / 1M = 60%; no default limit, fails when the caller sets 49%
+    args = dict(
         sector="logistics",
         market_cap=1_000_000,
         debt_interest_bearing=100_000,
@@ -108,8 +108,24 @@ def test_high_receivables_fails():
         total_revenue=500_000,
         haram_revenue=0,
     )
+    assert halal_screen.screen(**args).is_compliant is True
+    r = halal_screen.screen(**args, receivables_limit=0.49)
     assert r.is_compliant is False
     assert any("receivables_ratio" in c for c in r.failed_checks)
+
+
+def test_32_percent_debt_fails_default_and_passes_33():
+    args = dict(
+        sector="technology",
+        market_cap=1_000_000,
+        debt_interest_bearing=320_000,
+        cash_and_interest_securities=0,
+        receivables=0,
+        total_revenue=500_000,
+        haram_revenue=0,
+    )
+    assert halal_screen.screen(**args).is_compliant is False
+    assert halal_screen.screen(**args, debt_limit=0.33).is_compliant is True
 
 
 def test_haram_revenue_6pct_fails():

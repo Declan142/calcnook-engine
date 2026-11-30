@@ -11,6 +11,7 @@ both so the caller (or a UI) can choose the policy.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
 
 
 GOLD_NISAB_GRAMS = 85.0
@@ -46,8 +47,8 @@ def calculate(
     business_assets: float = 0.0,
     other_zakatable_assets: float = 0.0,
     debts: float = 0.0,
-    gold_price_per_gram: float = 75.0,
-    silver_price_per_gram: float = 0.90,
+    gold_price_per_gram: Optional[float] = None,
+    silver_price_per_gram: Optional[float] = None,
     nisab_basis: str = "silver",
     currency: str = "USD",
 ) -> ZakatResult:
@@ -68,9 +69,10 @@ def calculate(
             agricultural produce, livestock value, etc).
         debts: outstanding debts owed by the holder, deductible from wealth.
         gold_price_per_gram: market price of gold in `currency` per gram.
-            Default ~$75 USD/g (April 2026 ballpark). Pass live FX-aware figure.
+            Required (> 0) when nisab_basis is "gold" or gold_grams > 0. There
+            is no default, because an out-of-date price gives a wrong nisab.
         silver_price_per_gram: market price of silver in `currency` per gram.
-            Default ~$0.90 USD/g (April 2026 ballpark).
+            Required (> 0) when nisab_basis is "silver" or silver_grams > 0.
         nisab_basis: "silver" (lower, more inclusive — conventional) or "gold".
         currency: ISO-4217 code for display.
 
@@ -82,8 +84,8 @@ def calculate(
 
     Example:
         >>> r = calculate(cash=10_000, stocks_value=15_000, debts=2_000,
-        ...               currency="USD", gold_price_per_gram=75,
-        ...               silver_price_per_gram=0.90, nisab_basis="silver")
+        ...               currency="USD", silver_price_per_gram=1.40,
+        ...               nisab_basis="silver")
         >>> r.is_above_nisab, round(r.zakat_due, 2)
         (True, 575.0)
     """
@@ -98,13 +100,18 @@ def calculate(
         ("gold_price_per_gram", gold_price_per_gram),
         ("silver_price_per_gram", silver_price_per_gram),
     ]:
-        if val < 0:
+        if val is not None and val < 0:
             raise ValueError(f"{name} must be >= 0")
     if nisab_basis not in {"gold", "silver"}:
         raise ValueError("nisab_basis must be 'gold' or 'silver'")
 
-    gold_value = gold_grams * gold_price_per_gram
-    silver_value = silver_grams * silver_price_per_gram
+    if (nisab_basis == "gold" or gold_grams > 0) and not gold_price_per_gram:
+        raise ValueError("gold_price_per_gram is required for this calculation")
+    if (nisab_basis == "silver" or silver_grams > 0) and not silver_price_per_gram:
+        raise ValueError("silver_price_per_gram is required for this calculation")
+
+    gold_value = gold_grams * (gold_price_per_gram or 0.0)
+    silver_value = silver_grams * (silver_price_per_gram or 0.0)
 
     total_assets = (
         cash + gold_value + silver_value + stocks_value

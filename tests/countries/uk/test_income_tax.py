@@ -1,4 +1,4 @@
-"""Tests for UK income tax + National Insurance 2025/26."""
+"""Tests for UK income tax + National Insurance 2026/27."""
 
 import pytest
 
@@ -13,7 +13,7 @@ def test_30k_basic_rate():
     assert round(r.income_tax, 2) == pytest.approx(3486.0)
     assert round(r.national_insurance, 2) == pytest.approx(1394.40, abs=1.0)
     assert r.personal_allowance_used == income_tax.PERSONAL_ALLOWANCE
-    assert r.year == 2026
+    assert r.year == 2027
 
 
 def test_60k_higher_rate():
@@ -83,3 +83,32 @@ def test_no_crash_various_incomes():
     for inc in [0, 12_570, 20_000, 50_270, 100_000, 125_140, 200_000]:
         r = income_tax.calculate(inc)
         assert r.total_tax >= 0
+
+
+def test_scotland_50k():
+    # taxable 37,430: 3,967@19 + 12,989@20 + 14,136@21 + 6,338@42 = 8,982.05
+    r = income_tax.calculate(50_000, region="scotland")
+    assert r.income_tax == pytest.approx(8_982.05)
+    assert r.national_insurance == pytest.approx(2_994.40)
+    assert [b.name for b in r.bracket_breakdown] == [
+        "starter", "basic", "intermediate", "higher",
+    ]
+
+
+def test_self_employed_class_4():
+    # (50,000 - 12,570) * 6% = 2,245.80
+    r = income_tax.calculate(50_000, employment="self_employed")
+    assert r.national_insurance == pytest.approx(2_245.80)
+
+
+def test_2025_26_still_available_outside_scotland():
+    assert income_tax.calculate(50_000, year=2026).total_tax == pytest.approx(10_480.40)
+    with pytest.raises(ValueError, match="Scottish"):
+        income_tax.calculate(50_000, year=2026, region="scotland")
+
+
+def test_invalid_region_and_employment():
+    with pytest.raises(ValueError, match="region"):
+        income_tax.calculate(50_000, region="wales")
+    with pytest.raises(ValueError, match="employment"):
+        income_tax.calculate(50_000, employment="contractor")

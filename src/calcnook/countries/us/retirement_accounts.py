@@ -1,13 +1,16 @@
-"""US retirement account calculators for 2026.
+"""US retirement account calculators for 2026 and 2027.
 
 Covers 401(k) traditional pre-tax and Roth IRA with MAGI phase-out.
 
-Reference: IRS Notice 2025-67 (2026 limits).
+Reference: IRS Notice 2025-67 (2026 limits), IRS Notice 2026-66 (2027 limits),
+IRS Publication 590-A Worksheet 2-2 (reduced Roth IRA limit).
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
+from typing import Optional
 
 # ---------------------------------------------------------------------------
 # 2026 contribution limits
@@ -26,14 +29,59 @@ _ROTH_PHASEOUT = {
     "married_jointly": (242_000, 252_000),
     "married_separately": (0, 10_000),       # always near-full phase-out
     "head_of_household": (153_000, 168_000),
+    # Married filing separately, did not live with spouse at any time in the year
+    # (Publication 590-A): same range as single.
+    "married_separately_apart": (153_000, 168_000),
+}
+
+# Roth catch-up rule, section 414(v)(7)(A): catch-up contributions must be Roth
+# when the prior year's FICA wages from that employer exceed this amount.
+_ROTH_CATCH_UP_WAGE_THRESHOLD = 150_000
+
+_LIMITS_BY_YEAR = {
+    2026: {
+        "elective": _401K_ELECTIVE_DEFERRAL_LIMIT,
+        "catch_up_50": _401K_CATCH_UP_50_PLUS,
+        "catch_up_60_63": _401K_CATCH_UP_60_TO_63,
+        "additions": _401K_ANNUAL_ADDITIONS_LIMIT,
+        "compensation": _401K_ANNUAL_COMPENSATION_LIMIT,
+        "roth_catch_up_wages": _ROTH_CATCH_UP_WAGE_THRESHOLD,
+        "ira_under_50": _ROTH_LIMIT_UNDER_50,
+        "ira_50_plus": _ROTH_LIMIT_50_PLUS,
+        "roth_phaseout": _ROTH_PHASEOUT,
+    },
+    2027: {
+        "elective": 25_500,
+        "catch_up_50": 8_500,
+        "catch_up_60_63": 11_750,
+        "additions": 75_000,
+        "compensation": 375_000,
+        "roth_catch_up_wages": 155_000,
+        "ira_under_50": 7_500,
+        "ira_50_plus": 8_600,
+        "roth_phaseout": {
+            "single": (158_000, 173_000),
+            "married_jointly": (250_000, 260_000),
+            "married_separately": (0, 10_000),
+            "head_of_household": (158_000, 173_000),
+            "married_separately_apart": (158_000, 173_000),
+        },
+    },
 }
 
 
-def _401k_catch_up_limit(age: int) -> int:
+def _limits(year: int) -> dict:
+    if year not in _LIMITS_BY_YEAR:
+        raise ValueError(f"year must be one of {sorted(_LIMITS_BY_YEAR)}, got {year!r}")
+    return _LIMITS_BY_YEAR[year]
+
+
+def _401k_catch_up_limit(age: int, year: int = 2026) -> int:
+    limits = _limits(year)
     if 60 <= age <= 63:
-        return _401K_CATCH_UP_60_TO_63
+        return limits["catch_up_60_63"]
     if age >= 50:
-        return _401K_CATCH_UP_50_PLUS
+        return limits["catch_up_50"]
     return 0
 
 
@@ -55,6 +103,8 @@ class Traditional401kResult:
     tax_savings_now: float          # estimated immediate tax savings (marginal bracket)
     marginal_rate_used: float
     age: int
+    year: int = 2026
+    roth_catch_up: float = 0.0      # part of the deferral that must be Roth
 
     def to_dict(self) -> dict:
         return {
@@ -73,6 +123,8 @@ class Traditional401kResult:
             "tax_savings_now": round(self.tax_savings_now, 2),
             "marginal_rate_used": self.marginal_rate_used,
             "age": self.age,
+            "year": self.year,
+            "roth_catch_up": round(self.roth_catch_up, 2),
         }
 
 
@@ -88,6 +140,8 @@ class RothIRAResult:
     age: int
     phase_out_low: float
     phase_out_high: float
+    year: int = 2026
+    reduced_limit: float = 0.0      # limit after phase-out (Worksheet 2-2 line 8)
 
     def to_dict(self) -> dict:
         return {
@@ -100,6 +154,8 @@ class RothIRAResult:
             "age": self.age,
             "phase_out_low": self.phase_out_low,
             "phase_out_high": self.phase_out_high,
+            "year": self.year,
+            "reduced_limit": round(self.reduced_limit, 2),
         }
 
 
@@ -110,17 +166,24 @@ def traditional_401k(
     employer_match_cap: float,
     age: int,
     marginal_tax_rate: float = 0.22,
+    year: int = 2026,
+    prior_year_fica_wages: Optional[float] = None,
 ) -> Traditional401kResult:
-    """Analyse a traditional (pre-tax) 401(k) contribution for 2026.
+    """Analyse a traditional (pre-tax) 401(k) contribution for 2026 or 2027.
 
-    The contribution is capped at the employee elective deferral limit.
+    The contribution is capped at the employee elective deferral limit and at
+    the employee's pay.
     Employer match is computed as ``employer_match_percent`` of salary up to
     ``employer_match_cap`` percent of salary (e.g. 50% match up to 6% of salary).
-    The §415 annual-additions limit is $72,000 before catch-up contributions.
-    Employer matching considers at most $360,000 of annual compensation.
+    The §415 annual-additions limit is $72,000 for 2026 ($75,000 for 2027)
+    before catch-up contributions. Employer matching considers at most $360,000
+    ($375,000 for 2027) of annual compensation.
 
     Tax savings are estimated using the supplied ``marginal_tax_rate`` on the
     employee contribution (pre-tax deferral reduces W-2 income by that amount).
+    Catch-up contributions must be Roth, so they save no tax now, when the prior
+    year's FICA wages from that employer were above $150,000 (for 2026;
+    $155,000 for 2027).
 
     Args:
         contribution: Employee's desired annual contribution in USD.
@@ -131,6 +194,9 @@ def traditional_401k(
             (e.g. 0.06 = up to 6% of salary is matched).
         age: Employee's age; determines catch-up contribution eligibility.
         marginal_tax_rate: Estimated marginal federal rate for tax savings calc.
+        year: 2026 or 2027.
+        prior_year_fica_wages: Social Security wages from this employer in the
+            previous calendar year. If omitted, ``salary`` is used as a proxy.
 
     Returns:
         Traditional401kResult.
@@ -156,11 +222,15 @@ def traditional_401k(
     if not 0 <= marginal_tax_rate < 1:
         raise ValueError("marginal_tax_rate must be between 0 and 1")
 
-    catch_up_limit = _401k_catch_up_limit(age)
-    employee_limit = _401K_ELECTIVE_DEFERRAL_LIMIT + catch_up_limit
-    total_limit = _401K_ANNUAL_ADDITIONS_LIMIT + catch_up_limit
-    compensation_used = min(salary, _401K_ANNUAL_COMPENSATION_LIMIT)
-    employee_contrib = min(contribution, employee_limit)
+    if prior_year_fica_wages is not None and prior_year_fica_wages < 0:
+        raise ValueError("prior_year_fica_wages must be >= 0")
+
+    limits = _limits(year)
+    catch_up_limit = _401k_catch_up_limit(age, year)
+    employee_limit = limits["elective"] + catch_up_limit
+    total_limit = limits["additions"] + catch_up_limit
+    compensation_used = min(salary, limits["compensation"])
+    employee_contrib = min(contribution, employee_limit, salary)
 
     employer_contrib = employer_match_percent * min(
         employee_contrib,
@@ -173,24 +243,30 @@ def traditional_401k(
         employer_contrib = total_limit - employee_contrib
         total = total_limit
 
-    tax_savings = employee_contrib * marginal_tax_rate
+    wages = salary if prior_year_fica_wages is None else prior_year_fica_wages
+    roth_catch_up = 0.0
+    if wages > limits["roth_catch_up_wages"]:
+        roth_catch_up = float(max(0.0, employee_contrib - limits["elective"]))
+    tax_savings = (employee_contrib - roth_catch_up) * marginal_tax_rate
 
     return Traditional401kResult(
         employee_contribution=employee_contrib,
         employer_contribution=employer_contrib,
         total_contribution=total,
         employee_limit=float(employee_limit),
-        elective_deferral_limit=float(_401K_ELECTIVE_DEFERRAL_LIMIT),
+        elective_deferral_limit=float(limits["elective"]),
         catch_up_limit=float(catch_up_limit),
-        annual_additions_limit=float(_401K_ANNUAL_ADDITIONS_LIMIT),
+        annual_additions_limit=float(limits["additions"]),
         total_limit=float(total_limit),
-        compensation_limit=float(_401K_ANNUAL_COMPENSATION_LIMIT),
+        compensation_limit=float(limits["compensation"]),
         compensation_used=float(compensation_used),
         is_employee_maxed=(employee_contrib >= employee_limit),
         is_total_maxed=(total >= total_limit),
         tax_savings_now=tax_savings,
         marginal_rate_used=marginal_tax_rate,
         age=age,
+        year=year,
+        roth_catch_up=roth_catch_up,
     )
 
 
@@ -199,23 +275,33 @@ def roth_ira(
     age: int,
     magi: float,
     filing_status: str = "single",
+    year: int = 2026,
 ) -> RothIRAResult:
-    """Check Roth IRA contribution eligibility and phase-out for 2026.
+    """Check Roth IRA contribution eligibility and phase-out for 2026 or 2027.
 
-    Contribution is capped at the annual limit (age-dependent) and reduced
-    pro-rata within the MAGI phase-out range. Above the phase-out upper bound,
-    direct Roth IRA contributions are not allowed (phase_out_factor = 0).
+    The annual limit (age-dependent) is reduced pro rata within the MAGI
+    phase-out range, rounded up to the nearest $10 and never below $200 while
+    inside the range (Publication 590-A Worksheet 2-2). The allowed contribution
+    is the lesser of the desired amount and that reduced limit. Taxable
+    compensation and other IRA contributions, which can lower it further, are
+    not modelled.
 
     MAGI phase-out ranges for 2026:
     - Single / HoH: $153,000 to $168,000
     - Married filing jointly: $242,000 to $252,000
     - Married filing separately: $0 to $10,000
+    - Married filing separately and did not live with spouse at any time in the
+      year: same as single ("married_separately_apart")
+
+    2027: $158,000 to $173,000 and $250,000 to $260,000.
 
     Args:
         contribution: Desired contribution amount.
         age: Contributor's age; determines limit ($7,500 under 50, $8,600 at 50+).
         magi: Modified Adjusted Gross Income.
-        filing_status: One of the four standard filing statuses.
+        filing_status: One of the four standard filing statuses, or
+            "married_separately_apart".
+        year: 2026 or 2027.
 
     Returns:
         RothIRAResult.
@@ -234,13 +320,14 @@ def roth_ira(
         raise ValueError("age must be >= 0")
     if magi < 0:
         raise ValueError("magi must be >= 0")
-    if filing_status not in _ROTH_PHASEOUT:
-        raise ValueError(f"filing_status must be one of {sorted(_ROTH_PHASEOUT)}, got {filing_status!r}")
+    limits = _limits(year)
+    phaseouts = limits["roth_phaseout"]
+    if filing_status not in phaseouts:
+        raise ValueError(f"filing_status must be one of {sorted(phaseouts)}, got {filing_status!r}")
 
-    limit = _ROTH_LIMIT_50_PLUS if age >= 50 else _ROTH_LIMIT_UNDER_50
-    capped = min(contribution, limit)
+    limit = limits["ira_50_plus"] if age >= 50 else limits["ira_under_50"]
 
-    low, high = _ROTH_PHASEOUT[filing_status]
+    low, high = phaseouts[filing_status]
     phaseout_range = high - low
 
     if magi <= low:
@@ -250,7 +337,15 @@ def roth_ira(
     else:
         factor = 1.0 - (magi - low) / phaseout_range
 
-    effective = capped * factor
+    if factor >= 1.0:
+        reduced = float(limit)
+    elif factor <= 0.0:
+        reduced = 0.0
+    else:
+        raw = limit - limit * (magi - low) / phaseout_range
+        reduced = max(200.0, math.ceil(raw / 10 - 1e-9) * 10.0)
+
+    effective = min(contribution, reduced)
 
     return RothIRAResult(
         requested_contribution=contribution,
@@ -262,4 +357,6 @@ def roth_ira(
         age=age,
         phase_out_low=float(low),
         phase_out_high=float(high),
+        year=year,
+        reduced_limit=reduced,
     )

@@ -1,7 +1,6 @@
 """Saudi Arabia VAT calculator — standard rate 15%.
 
-Royal Decree M/113 (2020) raised the Saudi VAT rate from 5% to 15%
-effective 1 July 2020.
+The standard rate went from 5% to 15% effective 1 July 2020.
 """
 
 from __future__ import annotations

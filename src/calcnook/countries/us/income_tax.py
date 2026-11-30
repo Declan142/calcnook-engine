@@ -1,9 +1,11 @@
-"""US federal income tax calculator for 2026.
+"""US federal income tax calculator for tax years 2026 and 2027.
 
-Brackets projected from 2025 + ~3% inflation adjustment (IRS typically announces
-final 2026 brackets in late 2025; use these as estimates until official release).
+Reference: IRS Rev. Proc. 2025-32 (2026) and Rev. Proc. 2026-35 (2027).
+https://www.irs.gov/pub/irs-drop/rp-25-32.pdf
+https://www.irs.gov/pub/irs-drop/rp-26-35.pdf
 
-Reference: IRS Rev. Proc. 2025-xx (projected).
+Uses the basic standard deduction only. The additional standard deduction for
+age 65+ or blindness, and all other deductions and credits, are not modelled.
 """
 
 from __future__ import annotations
@@ -13,52 +15,106 @@ from typing import List
 
 
 # ---------------------------------------------------------------------------
-# 2026 projected tax brackets — (upper_bound, rate). Last entry bound = inf.
+# Tax brackets: (upper_bound, rate) on taxable income. Last entry bound = inf.
+# 2026: Rev. Proc. 2025-32 section 4.01 tables 1-4 (standard deduction 4.14).
+# 2027: Rev. Proc. 2026-35 (same tables).
 # ---------------------------------------------------------------------------
 _BRACKETS: dict[str, list[tuple[float, float]]] = {
     "single": [
-        (11_925, 0.10),
-        (48_475, 0.12),
-        (103_350, 0.22),
-        (197_300, 0.24),
-        (250_525, 0.32),
-        (626_350, 0.35),
+        (12_400, 0.10),
+        (50_400, 0.12),
+        (105_700, 0.22),
+        (201_775, 0.24),
+        (256_225, 0.32),
+        (640_600, 0.35),
         (float("inf"), 0.37),
     ],
     "married_jointly": [
-        (23_850, 0.10),
-        (96_950, 0.12),
-        (206_700, 0.22),
-        (394_600, 0.24),
-        (501_050, 0.32),
-        (751_600, 0.35),
+        (24_800, 0.10),
+        (100_800, 0.12),
+        (211_400, 0.22),
+        (403_550, 0.24),
+        (512_450, 0.32),
+        (768_700, 0.35),
         (float("inf"), 0.37),
     ],
     "married_separately": [
-        (11_925, 0.10),
-        (48_475, 0.12),
-        (103_350, 0.22),
-        (197_300, 0.24),
-        (250_525, 0.32),
-        (375_800, 0.35),
+        (12_400, 0.10),
+        (50_400, 0.12),
+        (105_700, 0.22),
+        (201_775, 0.24),
+        (256_225, 0.32),
+        (384_350, 0.35),
         (float("inf"), 0.37),
     ],
     "head_of_household": [
-        (17_000, 0.10),
-        (64_850, 0.12),
-        (103_350, 0.22),
-        (197_300, 0.24),
-        (250_500, 0.32),
-        (626_350, 0.35),
+        (17_700, 0.10),
+        (67_450, 0.12),
+        (105_700, 0.22),
+        (201_750, 0.24),
+        (256_200, 0.32),
+        (640_600, 0.35),
         (float("inf"), 0.37),
     ],
 }
 
 _STANDARD_DEDUCTION: dict[str, float] = {
-    "single": 15_000,
-    "married_jointly": 30_000,
-    "married_separately": 15_000,
-    "head_of_household": 22_500,
+    "single": 16_100,
+    "married_jointly": 32_200,
+    "married_separately": 16_100,
+    "head_of_household": 24_150,
+}
+
+_BRACKETS_2027: dict[str, list[tuple[float, float]]] = {
+    "single": [
+        (12_800, 0.10),
+        (52_025, 0.12),
+        (109_125, 0.22),
+        (208_325, 0.24),
+        (264_550, 0.32),
+        (661_375, 0.35),
+        (float("inf"), 0.37),
+    ],
+    "married_jointly": [
+        (25_600, 0.10),
+        (104_050, 0.12),
+        (218_250, 0.22),
+        (416_650, 0.24),
+        (529_100, 0.32),
+        (793_650, 0.35),
+        (float("inf"), 0.37),
+    ],
+    "married_separately": [
+        (12_800, 0.10),
+        (52_025, 0.12),
+        (109_125, 0.22),
+        (208_325, 0.24),
+        (264_550, 0.32),
+        (396_825, 0.35),
+        (float("inf"), 0.37),
+    ],
+    "head_of_household": [
+        (18_250, 0.10),
+        (69_650, 0.12),
+        (109_100, 0.22),
+        (208_300, 0.24),
+        (264_550, 0.32),
+        (661_350, 0.35),
+        (float("inf"), 0.37),
+    ],
+}
+
+_STANDARD_DEDUCTION_2027: dict[str, float] = {
+    "single": 16_600,
+    "married_jointly": 33_200,
+    "married_separately": 16_600,
+    "head_of_household": 24_925,
+}
+
+_BRACKETS_BY_YEAR = {2026: _BRACKETS, 2027: _BRACKETS_2027}
+_STANDARD_DEDUCTION_BY_YEAR = {
+    2026: _STANDARD_DEDUCTION,
+    2027: _STANDARD_DEDUCTION_2027,
 }
 
 VALID_FILING_STATUSES = frozenset(_BRACKETS.keys())
@@ -115,13 +171,13 @@ def calculate(
     progressive bracket calculation. Does NOT include AMT, NIIT, FICA, or
     state taxes.
 
-    Brackets projected from 2025 + ~3% inflation adjustment.
+    Brackets and standard deduction are the published IRS figures for the year.
 
     Args:
         income: Gross annual income in USD.
         filing_status: One of "single", "married_jointly", "married_separately",
             "head_of_household".
-        year: Tax year — only 2026 brackets are encoded; other years raise ValueError.
+        year: Tax year, 2026 or 2027. Other years raise ValueError.
 
     Returns:
         USIncomeTaxResult with full breakdown.
@@ -132,7 +188,7 @@ def calculate(
     Example:
         >>> r = calculate(60_000, "single")
         >>> round(r.tax_owed, 2)
-        5161.5
+        5020.0
     """
     if income < 0:
         raise ValueError("income must be >= 0")
@@ -141,13 +197,13 @@ def calculate(
             f"filing_status must be one of {sorted(VALID_FILING_STATUSES)}, "
             f"got {filing_status!r}"
         )
-    if year != 2026:
-        raise ValueError("Only year=2026 brackets are available in this version")
+    if year not in _BRACKETS_BY_YEAR:
+        raise ValueError(f"year must be one of {sorted(_BRACKETS_BY_YEAR)}, got {year!r}")
 
-    std_deduction = _STANDARD_DEDUCTION[filing_status]
+    std_deduction = _STANDARD_DEDUCTION_BY_YEAR[year][filing_status]
     taxable = max(0.0, income - std_deduction)
 
-    brackets = _BRACKETS[filing_status]
+    brackets = _BRACKETS_BY_YEAR[year][filing_status]
     breakdown: List[BracketDetail] = []
     tax = 0.0
     prev_bound = 0.0

@@ -84,3 +84,20 @@ def test_invalid_end_reason():
 def test_negative_salary():
     with pytest.raises(ValueError, match="monthly_basic_salary"):
         eosg.calculate(-100, 5)
+
+
+def test_resignation_exactly_5_years_is_one_third():
+    # Art 85: "not more than five years" -> 12,500 / 3
+    r = eosg.calculate(5_000, 5, "resignation")
+    assert r.gratuity_sar == pytest.approx(12_500 / 3)
+
+
+def test_award_is_on_last_wage_including_due_allowances():
+    # 13,500 * (5 * 0.5 + 1) = 47,250
+    r = eosg.calculate(10_000, 6, "termination", fixed_allowances=3_500)
+    assert r.gratuity_sar == pytest.approx(47_250.0)
+
+
+def test_article_80_and_87():
+    assert eosg.calculate(10_000, 6, "article_80").gratuity_sar == 0.0
+    assert eosg.calculate(10_000, 6, "article_87").gratuity_sar == pytest.approx(35_000.0)

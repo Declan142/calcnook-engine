@@ -38,3 +38,12 @@ def test_to_dict():
 def test_negative_base():
     with pytest.raises(ValueError, match="zakat_base"):
         zakat_citizen.calculate(-1)
+
+
+def test_gregorian_year_day_count():
+    # Art 15 and ZATCA guideline example 19: 2.5% / 354 * 365 = 2.5777%
+    r = zakat_citizen.calculate(1_000_000, fiscal_year_days=365)
+    assert round(r.rate * 100, 4) == 2.5777
+    assert r.zakat_due == pytest.approx(25_776.84, abs=0.01)
+    with pytest.raises(ValueError, match="fiscal_year_days"):
+        zakat_citizen.calculate(1_000_000, fiscal_year_days=0)

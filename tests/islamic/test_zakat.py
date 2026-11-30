@@ -83,13 +83,20 @@ def test_invalid_basis_rejected():
 
 
 def test_currency_passes_through():
-    r = zakat.calculate(cash=100_000, currency="AED")
+    r = zakat.calculate(cash=100_000, currency="AED", silver_price_per_gram=5.0)
     assert r.currency == "AED"
 
 
 def test_to_dict():
-    r = zakat.calculate(cash=10_000, debts=2_000)
+    r = zakat.calculate(cash=10_000, debts=2_000, silver_price_per_gram=1.40)
     d = r.to_dict()
     assert "zakat_due" in d
     assert "is_above_nisab" in d
     assert d["currency"] == "USD"
+
+
+def test_missing_metal_price_is_an_error_not_a_stale_default():
+    with pytest.raises(ValueError, match="silver_price_per_gram"):
+        zakat.calculate(cash=10_000)
+    with pytest.raises(ValueError, match="gold_price_per_gram"):
+        zakat.calculate(cash=10_000, nisab_basis="gold", silver_price_per_gram=1.40)

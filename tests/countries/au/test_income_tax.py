@@ -95,3 +95,21 @@ def test_negative_income():
 def test_invalid_year():
     with pytest.raises(ValueError, match="year"):
         income_tax.calculate(50_000, year=2026)
+
+
+def test_medicare_levy_low_income_threshold():
+    # Medicare Levy Act 1986 s 3 and 7: 28,011 threshold, 10% shade-in to 35,013
+    assert income_tax.calculate(28_011).medicare_levy == 0.0
+    assert income_tax.calculate(30_000).medicare_levy == pytest.approx(198.90)
+    assert income_tax.calculate(35_013).medicare_levy == pytest.approx(700.20)
+    assert income_tax.calculate(40_000).medicare_levy == pytest.approx(800.0)
+
+
+def test_low_income_tax_offset():
+    # ITAA 1997 s 61-115
+    assert income_tax.calculate(22_866).low_income_tax_offset == pytest.approx(699.90)
+    assert income_tax.calculate(40_000).low_income_tax_offset == pytest.approx(575.0)
+    assert income_tax.calculate(60_000).low_income_tax_offset == pytest.approx(100.0)
+    assert income_tax.calculate(66_668).low_income_tax_offset == 0.0
+    r = income_tax.calculate(40_000)
+    assert r.total_tax == pytest.approx(3_270 - 575 + 800)

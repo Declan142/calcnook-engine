@@ -3,7 +3,9 @@
 Provincial tax is accepted as a parameter stub and returns 0 pending full
 implementation (documented as TODO).
 
-Reference: CRA current-year rates and T4127 payroll deductions formulas.
+Reference: CRA current-year tax rates and income brackets (2026) and the CRA
+indexation page (basic personal amount, Canada employment amount):
+https://www.canada.ca/en/revenue-agency/services/tax/individuals/tax-rates-brackets/current-year.html
 """
 
 from __future__ import annotations
@@ -30,6 +32,9 @@ BASIC_PERSONAL_AMOUNT_TAPER_START = 181_440.0
 BASIC_PERSONAL_AMOUNT_TAPER_END = 258_482.0
 BASIC_PERSONAL_AMOUNT_TAPER_REDUCTION = 1_623.0 / 77_042.0
 BASIC_PERSONAL_CREDIT_RATE = 0.14
+
+# Canada employment amount (line 31260): lesser of the maximum and employment income.
+CANADA_EMPLOYMENT_AMOUNT_MAX = 1_501.0
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,7 @@ class CAIncomeTaxResult:
     effective_rate: float
     marginal_rate: float
     bracket_breakdown: tuple
+    canada_employment_credit: float = 0.0
 
     def to_dict(self) -> dict:
         return {
@@ -75,6 +81,7 @@ class CAIncomeTaxResult:
             "effective_rate": round(self.effective_rate, 6),
             "marginal_rate": self.marginal_rate,
             "bracket_breakdown": [b.to_dict() for b in self.bracket_breakdown],
+            "canada_employment_credit": round(self.canada_employment_credit, 2),
         }
 
 
@@ -82,6 +89,7 @@ def calculate(
     income: float,
     province: Optional[str] = None,
     year: int = 2026,
+    employment_income: Optional[float] = None,
 ) -> CAIncomeTaxResult:
     """Compute Canada federal income tax for 2026.
 
@@ -99,6 +107,10 @@ def calculate(
         province: Two-letter province/territory code (e.g. "ON", "BC"). Accepted
             but ignored — provincial computation is a TODO stub.
         year: Only 2026 is supported.
+        employment_income: Employment income included in ``income``. When given,
+            the Canada employment amount credit is applied. CPP/EI credits and
+            all other credits are not modelled, so tax on employment income is
+            still overstated.
 
     Returns:
         CAIncomeTaxResult.
@@ -146,7 +158,13 @@ def calculate(
             * BASIC_PERSONAL_AMOUNT_TAPER_REDUCTION
         )
     bpa_credit = bpa * BASIC_PERSONAL_CREDIT_RATE
-    tax_net = max(0.0, tax_gross - bpa_credit)
+    if employment_income is not None and employment_income < 0:
+        raise ValueError("employment_income must be >= 0")
+    cea_credit = (
+        min(CANADA_EMPLOYMENT_AMOUNT_MAX, employment_income or 0.0)
+        * BASIC_PERSONAL_CREDIT_RATE
+    )
+    tax_net = max(0.0, tax_gross - bpa_credit - cea_credit)
 
     effective_rate = tax_net / income if income > 0 else 0.0
 
@@ -162,4 +180,5 @@ def calculate(
         effective_rate=effective_rate,
         marginal_rate=marginal_rate,
         bracket_breakdown=tuple(breakdown),
+        canada_employment_credit=cea_credit,
     )

@@ -57,7 +57,9 @@ def test_401k_age_60_to_63_super_catch_up_and_compensation_cap():
     # Employee = 24,500 + 11,250 = 35,750.
     # Match compensation = min(500,000, 360,000) = 360,000.
     # Employer = 50% * min(35,750, 6% * 360,000) = 10,800.
-    # Total = 35,750 + 10,800 = 46,550; tax savings = 35,750 * 24% = 8,580.
+    # Total = 35,750 + 10,800 = 46,550.
+    # Pay above $150,000, so the 11,250 catch-up must be Roth (Notice 2025-67,
+    # section 414(v)(7)(A)): tax savings = 24,500 * 24% = 5,880.
     r = retirement_accounts.traditional_401k(
         contribution=40_000, salary=500_000,
         employer_match_percent=0.50, employer_match_cap=0.06,
@@ -69,7 +71,8 @@ def test_401k_age_60_to_63_super_catch_up_and_compensation_cap():
     assert r.compensation_used == 360_000.0
     assert r.employer_contribution == pytest.approx(10_800.0)
     assert r.total_contribution == pytest.approx(46_550.0)
-    assert r.tax_savings_now == pytest.approx(8_580.0)
+    assert r.roth_catch_up == pytest.approx(11_250.0)
+    assert r.tax_savings_now == pytest.approx(5_880.0)
     assert r.total_limit == 83_250.0
 
 
@@ -196,3 +199,27 @@ def test_roth_invalid_filing_status():
 def test_roth_contribution_over_limit_capped():
     r = retirement_accounts.roth_ira(10_000, age=30, magi=50_000, filing_status="single")
     assert r.effective_contribution == 7_500.0  # capped at limit
+
+
+def test_roth_phase_out_reduces_the_limit_not_the_request():
+    # Reduced limit 3,750 at the midpoint, so a 3,000 contribution is allowed in full.
+    r = retirement_accounts.roth_ira(3_000, 30, 160_500, "single")
+    assert r.reduced_limit == 3_750.0
+    assert r.effective_contribution == 3_000.0
+
+
+def test_roth_reduced_limit_rounding_and_floor():
+    # 8,600 - 8,600 * 1,321 / 15,000 = 7,842.63 -> 7,850
+    assert retirement_accounts.roth_ira(8_600, 50, 154_321, "single").reduced_limit == 7_850.0
+    # 7,500 * 100 / 15,000 = 50 -> floor 200
+    assert retirement_accounts.roth_ira(7_500, 30, 167_900, "single").reduced_limit == 200.0
+
+
+def test_roth_married_separately_lived_apart():
+    r = retirement_accounts.roth_ira(7_500, 30, 100_000, "married_separately_apart")
+    assert r.effective_contribution == 7_500.0
+
+
+def test_401k_deferral_cannot_exceed_pay():
+    r = retirement_accounts.traditional_401k(24_500, 20_000, 0.0, 0.0, 30)
+    assert r.employee_contribution == 20_000.0
