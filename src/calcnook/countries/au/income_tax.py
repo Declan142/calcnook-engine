@@ -157,9 +157,9 @@ def calculate(
     breakdown: List[AUBracketDetail] = []
     it = 0.0
     for lower, upper, base, rate in _BRACKETS:
-        if income < lower:
-            break
         lower_exclusive = 0 if lower == 0 else lower - 1
+        if lower > 0 and income <= lower_exclusive:
+            break
         chunk = min(income, upper if upper != float("inf") else income) - lower_exclusive
         chunk = max(0.0, chunk)
         if rate == 0.0:
