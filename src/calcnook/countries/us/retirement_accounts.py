@@ -175,8 +175,8 @@ def traditional_401k(
     the employee's pay.
     Employer match is computed as ``employer_match_percent`` of salary up to
     ``employer_match_cap`` percent of salary (e.g. 50% match up to 6% of salary).
-    The §415 annual-additions limit is $72,000 for 2026 ($75,000 for 2027)
-    before catch-up contributions. Employer matching considers at most $360,000
+    The §415 annual-additions limit is $72,000 for 2026 ($75,000 for 2027), or
+    the employee's pay if that is lower, before catch-up contributions. Employer matching considers at most $360,000
     ($375,000 for 2027) of annual compensation.
 
     Tax savings are estimated using the supplied ``marginal_tax_rate`` on the
@@ -228,7 +228,10 @@ def traditional_401k(
     limits = _limits(year)
     catch_up_limit = _401k_catch_up_limit(age, year)
     employee_limit = limits["elective"] + catch_up_limit
-    total_limit = limits["additions"] + catch_up_limit
+    # 26 U.S.C. 415(c)(1): the lesser of the dollar limit and 100% of pay.
+    # Catch-up sits outside that limit, 414(v)(3)(A).
+    additions_limit = min(limits["additions"], salary)
+    total_limit = additions_limit + catch_up_limit
     compensation_used = min(salary, limits["compensation"])
     employee_contrib = min(contribution, employee_limit, salary)
 
@@ -256,12 +259,12 @@ def traditional_401k(
         employee_limit=float(employee_limit),
         elective_deferral_limit=float(limits["elective"]),
         catch_up_limit=float(catch_up_limit),
-        annual_additions_limit=float(limits["additions"]),
+        annual_additions_limit=float(additions_limit),
         total_limit=float(total_limit),
         compensation_limit=float(limits["compensation"]),
         compensation_used=float(compensation_used),
         is_employee_maxed=(employee_contrib >= employee_limit),
-        is_total_maxed=(total >= total_limit),
+        is_total_maxed=(total > 0 and total >= total_limit),
         tax_savings_now=tax_savings,
         marginal_rate_used=marginal_tax_rate,
         age=age,

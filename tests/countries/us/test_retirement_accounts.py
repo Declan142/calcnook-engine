@@ -100,7 +100,7 @@ def test_401k_age_64_returns_to_normal_catch_up():
 )
 def test_401k_age_tier_boundaries(age, catch_up_limit, total_limit):
     r = retirement_accounts.traditional_401k(
-        contribution=0, salary=0,
+        contribution=0, salary=100_000,
         employer_match_percent=0, employer_match_cap=0,
         age=age,
     )

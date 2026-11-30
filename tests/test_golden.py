@@ -19,7 +19,7 @@ from calcnook.countries.uk import income_tax as uk
 from calcnook.countries.us import income_tax as us, retirement_accounts
 
 GOLDEN = Path(__file__).parent / "golden" / "engine-golden.json"
-GOLDEN_SHA256 = "cb8b12422fc6f12f14c03bba75686ff2b77d73674c561ea7afdcf96a00cbf8fa"
+GOLDEN_SHA256 = "6d72c29ec8f03217514485b2bbf59a34cd7d629542bb6dfe295c3531489982a8"
 
 FUNCTIONS = {
     "us_income_tax": us.calculate,
